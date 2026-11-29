@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -119,34 +118,44 @@ jobs:
           retention-days: 14
 
   release:
-    name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish release
     needs: [check, build]
+    if: github.event_name != 'pull_request' && success()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+
     steps:
-      - uses: actions/download-artifact@v7
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
         with:
+          pattern: steam-audio-wasm-*
           path: artifacts
 
+      - name: Short SHA
+        id: meta
+        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Package
+        env:
+          SHA: ${{ steps.meta.outputs.sha }}
         run: |
           set -euo pipefail
           mkdir -p release
-          tar -czf release/steam-audio-wasm-${GITHUB_REF_NAME}.tar.gz -C artifacts/steam-audio-wasm-dist .
-          tar -czf release/steam-audio-wasm-gmod-${GITHUB_REF_NAME}.tar.gz -C artifacts/steam-audio-wasm-gmod .
+          tar -czf "release/steam-audio-wasm-${SHA}.tar.gz" -C artifacts/steam-audio-wasm-dist .
+          tar -czf "release/steam-audio-wasm-gmod-${SHA}.tar.gz" -C artifacts/steam-audio-wasm-gmod .
           cp artifacts/steam-audio-wasm-gmod/steam_audio_gmod.wasm release/
-          (cd release && sha256sum * > SHA256SUMS)
+          (cd release && sha256sum -- * > SHA256SUMS)
           ls -lh release
 
-      - name: Publish
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.sha }}
+          name: ${{ steps.meta.outputs.sha }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: release/*
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --notes "steam-audio-wasm-*: Embind ES module (dist/). steam-audio-wasm-gmod-* / steam_audio_gmod.wasm: Garry's Mod build (Chromium 86, plain C ABI, see README)."
-
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

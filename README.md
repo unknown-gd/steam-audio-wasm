@@ -32,16 +32,16 @@ Or step by step:
 
 Artifacts:
 
-| Path | Description |
-|------|-------------|
-| `vendor/steam-audio/core/bin/lib/wasm/libphonon.a` | Static Steam Audio library |
-| `dist/steam_audio.js` / `dist/steam_audio.wasm` | Embind ES module (web, worker, AudioWorklet, Node) |
+| Path                                               | Description                                        |
+| -------------------------------------------------- | -------------------------------------------------- |
+| `vendor/steam-audio/core/bin/lib/wasm/libphonon.a` | Static Steam Audio library                         |
+| `dist/steam_audio.js` / `dist/steam_audio.wasm`    | Embind ES module (web, worker, AudioWorklet, Node) |
 
 Both are built with native Wasm exceptions (`-fwasm-exceptions`, override with `EXCEPTION_FLAGS=…`; both builds must match). Upstream builds wasm without exception support, which turns every internal Steam Audio error into an `abort()`; with it, errors come back as `IPLerror` codes and reach JS as normal `Error`s with a message.
 
 ## Garry's Mod build
 
-`./scripts/build-gmod.sh` (after or instead of `build-sdk.sh`, it fetches the dependency sources itself) produces `dist/gmod/steam_audio_gmod.wasm`. `node test/smoke-gmod.mjs` tests it. Releases ship it as a separate artifact (`steam_audio_gmod.wasm` / `steam-audio-wasm-gmod-<tag>.tar.gz`).
+`./scripts/build-gmod.sh` (after or instead of `build-sdk.sh`, it fetches the dependency sources itself) produces `dist/gmod/steam_audio_gmod.wasm`. `node test/smoke-gmod.mjs` tests it. Releases ship it as a separate artifact (`steam_audio_gmod.wasm` / `steam-audio-wasm-gmod-<sha>.tar.gz`).
 
 Garry's Mod runs WebAssembly in its embedded **Chromium 86**, which has no SIMD128 (Chrome 91), no native Wasm exceptions (Chrome 95) and no reference types (Chrome 96). The GMod build therefore:
 
@@ -52,52 +52,51 @@ Garry's Mod runs WebAssembly in its embedded **Chromium 86**, which has no SIMD1
 
 Imports (all can be stubs):
 
-| Import | Stub |
-|---|---|
-| `env.emscripten_notify_memory_growth` | `() => {}` |
-| `wasi_snapshot_preview1.clock_time_get` | `() => 0` |
+| Import                                                                 | Stub              |
+| ---------------------------------------------------------------------- | ----------------- |
+| `env.emscripten_notify_memory_growth`                                  | `() => {}`        |
+| `wasi_snapshot_preview1.clock_time_get`                                | `() => 0`         |
 | `wasi_snapshot_preview1.fd_write` / `fd_read` / `fd_close` / `fd_seek` | `() => 8` (EBADF) |
 
 Exports (`w` is the pointer returned by `sa_create`; `0` = ok):
 
-| Function | Description |
-|---|---|
-| `sa_create(sampleRate, frameSize, maxSources, enableSimulation, enableReflections)` → `w` | create a world (`nullptr` on failure with exceptions enabled) |
-| `sa_free(w)` | destroy it |
-| `sa_add_box(w, minX, minY, minZ, maxX, maxY, maxZ, absL, absM, absH, scatter, txL, txM, txH, inward)` | add a box (material: absorption ×3, scattering, transmission ×3) |
+| Function                                                                                                   | Description                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sa_create(sampleRate, frameSize, maxSources, enableSimulation, enableReflections)` → `w`                  | create a world (`nullptr` on failure with exceptions enabled)                                                                                               |
+| `sa_free(w)`                                                                                               | destroy it                                                                                                                                                  |
+| `sa_add_box(w, minX, minY, minZ, maxX, maxY, maxZ, absL, absM, absH, scatter, txL, txM, txH, inward)`      | add a box (material: absorption ×3, scattering, transmission ×3)                                                                                            |
 | `sa_add_mesh(w, vertices, numVertices, triangles, numTriangles, materialIndices, materials, numMaterials)` | add a triangle mesh: `float` xyz triples, `int` index triples, one `int` material per triangle, 7 `float`s per material (pointers into wasm memory, copied) |
-| `sa_commit_scene(w)` | commit added geometry |
-| `sa_add_source(w, x, y, z)` → id | add a source |
-| `sa_set_listener(w, x, y, z, aheadX, aheadY, aheadZ, upX, upY, upZ)` | listener pose |
-| `sa_set_source_position(w, id, x, y, z)`, `sa_set_source_active(w, id, 0/1)`, `sa_reset_source(w, id)` | source state |
-| `sa_simulate(w, runReflections)` | run direct (+ reflection) simulation |
-| `sa_get_occlusion(w, id)` → float | simulated occlusion (1 = clear) |
-| `sa_input(w)` → `float*` | `frameSize` mono input floats |
-| `sa_process(w, id)` | render the input through source `id` |
-| `sa_output(w)` → `float*` | `2 × frameSize` interleaved stereo output floats |
-| `sa_frame_size(w)`, `sa_sample_rate(w)`, `sa_num_sources(w)` | config |
-| `sa_tuning_size()` → n, `sa_get_tuning(w, float*)`, `sa_set_tuning(w, const float*, count)` | tuning as a flat float array (booleans 0 / 1) in `Tuning` field order, see `steam_audio_capi.cpp`; `sa_set_tuning` accepts a prefix |
-| `sa_last_error()` / `sa_last_error_length()` | last error message (only with exceptions enabled) |
-| `malloc` / `free`, `memory` | allocation and linear memory |
+| `sa_commit_scene(w)`                                                                                       | commit added geometry                                                                                                                                       |
+| `sa_add_source(w, x, y, z)` → id                                                                           | add a source                                                                                                                                                |
+| `sa_set_listener(w, x, y, z, aheadX, aheadY, aheadZ, upX, upY, upZ)`                                       | listener pose                                                                                                                                               |
+| `sa_set_source_position(w, id, x, y, z)`, `sa_set_source_active(w, id, 0/1)`, `sa_reset_source(w, id)`     | source state                                                                                                                                                |
+| `sa_simulate(w, runReflections)`                                                                           | run direct (+ reflection) simulation                                                                                                                        |
+| `sa_get_occlusion(w, id)` → float                                                                          | simulated occlusion (1 = clear)                                                                                                                             |
+| `sa_input(w)` → `float*`                                                                                   | `frameSize` mono input floats                                                                                                                               |
+| `sa_process(w, id)`                                                                                        | render the input through source `id`                                                                                                                        |
+| `sa_output(w)` → `float*`                                                                                  | `2 × frameSize` interleaved stereo output floats                                                                                                            |
+| `sa_frame_size(w)`, `sa_sample_rate(w)`, `sa_num_sources(w)`                                               | config                                                                                                                                                      |
+| `sa_tuning_size()` → n, `sa_get_tuning(w, float*)`, `sa_set_tuning(w, const float*, count)`                | tuning as a flat float array (booleans 0 / 1) in `Tuning` field order, see `steam_audio_capi.cpp`; `sa_set_tuning` accepts a prefix                         |
+| `sa_last_error()` / `sa_last_error_length()`                                                               | last error message (only with exceptions enabled)                                                                                                           |
+| `malloc` / `free`, `memory`                                                                                | allocation and linear memory                                                                                                                                |
 
 The scalar build renders the same output as the SIMD one (smoke test rms matches), only slower.
-
-## CI
-
-GitHub Actions (`.github/workflows/ci.yml`):
-
-1. **Check JS** — `node --check` on `js/`, `demo/`, `test/`
-2. **Build WASM** — `nix develop` + `./scripts/build-all.sh`, verifies `phonon_version.h` is 4.8.1, runs `test/smoke.mjs`, uploads `dist/` as an artifact; then `./scripts/build-gmod.sh` + `test/smoke-gmod.mjs`, uploads `dist/gmod/` as a separate artifact
-3. **Release** — on `v*` tags, publishes both builds (tarballs, `steam_audio_gmod.wasm`, `SHA256SUMS`) as a GitHub release
 
 ## JavaScript API
 
 ```js
-import { loadSteamAudioWorld, Materials, SteamAudioMaterials } from './js/steam-audio.js';
+import {
+  loadSteamAudioWorld,
+  Materials,
+  SteamAudioMaterials,
+} from "./js/steam-audio.js";
 
-const world = await loadSteamAudioWorld({ sampleRate: audioCtx.sampleRate, frameSize: 512 });
+const world = await loadSteamAudioWorld({
+  sampleRate: audioCtx.sampleRate,
+  frameSize: 512,
+});
 world.addBox([-6, 0, -4.5], [6, 3.2, 4.5], SteamAudioMaterials.plaster, true); // room shell
-world.addBox([-0.1, 0, -2], [0.1, 2.5, 2], SteamAudioMaterials.wood);          // partition
+world.addBox([-0.1, 0, -2], [0.1, 2.5, 2], SteamAudioMaterials.wood); // partition
 world.commitScene();
 const id = world.addSource(-3, 1.4, -1);
 world.setListener([0, 1.6, 3], [0, 0, -1], [0, 1, 0]);
@@ -111,23 +110,23 @@ Coordinates: **+x right, +y up, −z forward** (Steam Audio / OpenGL-style).
 
 **Tuning** (`opts.tuning` or `world.setTuning(partial)`, any time). Defaults are physically neutral; floors and boosts are opt-in:
 
-| Field | Default | Effect |
-|---|---|---|
-| `minDistance` | 1 | inverse-distance reference distance (m) |
-| `occlusionRadius` | 0.5 | volumetric occlusion source radius (m) |
-| `distanceFloor`, `airFloorLow/Mid/High`, `transmissionFloor` | 0 | lower bounds on direct-path gains |
-| `freqIndependentTransmission` | false | single-gain transmission (muffled-but-audible feel) |
-| `reflectionsGain` | 1 | wet input gain |
-| `reflectionsFollowDistance`, `reflectionsDistanceFloor` | false, 0 | scale wet input by direct distance attenuation (non-physical: the simulation already includes propagation) |
-| `occludedWetBoost` | 0 | wet × (1 + (1 − occlusion) × boost) |
-| `reverbTimeFloor` | 0 | lower bound on RT60 (s) |
-| `reverbDecorrelationMs` | 8 | right-ear delay of the (mono) parametric reverb; 0 = mono |
-| `directSmoothing`, `occlusionSmoothing`, `reverbSmoothing` | 0.05, 0.12, 0.08 | one-pole time constants (s), frame-size independent |
-| `reflectionsFollowOcclusion`, `reflectionsOcclusionFloor` | false, 0 | scale wet input like the direct path: occlusion + (1 − occlusion) × transmission (no reverb from a fully walled-off source) |
-| `reverbTimeMax` | 0 | upper bound on RT60 (s), 0 = none |
-| `normalizeDistance` | false | `minDistance` becomes a reference distance: gain = min(1, minDistance / d). Steam Audio's own model is 1 / max(d, minDistance), which also scales the level down for minDistance > 1 m |
+| Field                                                        | Default          | Effect                                                                                                                                                                                 |
+| ------------------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minDistance`                                                | 1                | inverse-distance reference distance (m)                                                                                                                                                |
+| `occlusionRadius`                                            | 0.5              | volumetric occlusion source radius (m)                                                                                                                                                 |
+| `distanceFloor`, `airFloorLow/Mid/High`, `transmissionFloor` | 0                | lower bounds on direct-path gains                                                                                                                                                      |
+| `freqIndependentTransmission`                                | false            | single-gain transmission (muffled-but-audible feel)                                                                                                                                    |
+| `reflectionsGain`                                            | 1                | wet input gain                                                                                                                                                                         |
+| `reflectionsFollowDistance`, `reflectionsDistanceFloor`      | false, 0         | scale wet input by direct distance attenuation (non-physical: the simulation already includes propagation)                                                                             |
+| `occludedWetBoost`                                           | 0                | wet × (1 + (1 − occlusion) × boost)                                                                                                                                                    |
+| `reverbTimeFloor`                                            | 0                | lower bound on RT60 (s)                                                                                                                                                                |
+| `reverbDecorrelationMs`                                      | 8                | right-ear delay of the (mono) parametric reverb; 0 = mono                                                                                                                              |
+| `directSmoothing`, `occlusionSmoothing`, `reverbSmoothing`   | 0.05, 0.12, 0.08 | one-pole time constants (s), frame-size independent                                                                                                                                    |
+| `reflectionsFollowOcclusion`, `reflectionsOcclusionFloor`    | false, 0         | scale wet input like the direct path: occlusion + (1 − occlusion) × transmission (no reverb from a fully walled-off source)                                                            |
+| `reverbTimeMax`                                              | 0                | upper bound on RT60 (s), 0 = none                                                                                                                                                      |
+| `normalizeDistance`                                          | false            | `minDistance` becomes a reference distance: gain = min(1, minDistance / d). Steam Audio's own model is 1 / max(d, minDistance), which also scales the level down for minDistance > 1 m |
 
-Parametric reverb only carries reverb *times*; its level is the wet input. By default that is the unattenuated source, so distant or occluded sources keep a full-level tail — enable `reflectionsFollowDistance` + `reflectionsFollowOcclusion` for game-like levels.
+Parametric reverb only carries reverb _times_; its level is the wet input. By default that is the unattenuated source, so distant or occluded sources keep a full-level tail — enable `reflectionsFollowDistance` + `reflectionsFollowOcclusion` for game-like levels.
 
 **Meshes**: `world.addMesh(vertices, triangles, materialIndices, materials)` adds a static triangle mesh (`Float32Array` xyz, `Int32Array` index triples, `Int32Array` material per triangle, `Float32Array` with 7 values per material in the `SteamAudioMaterials` layout), e.g. level geometry.
 
@@ -138,10 +137,19 @@ Parametric reverb only carries reverb *times*; its level is the wet input. By de
 **Threaded use**: run a simulating world on a Worker and an effects-only world (`enableSimulation: false`) on the AudioWorklet. Post `world.exportParams()` (a transferable `Float32Array`) from the worker and call `importParams()` on the renderer. Inside an AudioWorklet there is no `fetch`, dynamic `import()` or `URL`, so import `dist/steam_audio.js` statically and pass a precompiled `WebAssembly.Module`:
 
 ```js
-import createSteamAudioModule from '../dist/steam_audio.js';
-import { instantiateSteamAudio, createSteamAudioWorld } from '../js/steam-audio.js';
-const Module = await instantiateSteamAudio(createSteamAudioModule, { wasmModule });
-const renderer = createSteamAudioWorld(Module, { sampleRate, frameSize: 128, enableSimulation: false });
+import createSteamAudioModule from "../dist/steam_audio.js";
+import {
+  instantiateSteamAudio,
+  createSteamAudioWorld,
+} from "../js/steam-audio.js";
+const Module = await instantiateSteamAudio(createSteamAudioModule, {
+  wasmModule,
+});
+const renderer = createSteamAudioWorld(Module, {
+  sampleRate,
+  frameSize: 128,
+  enableSimulation: false,
+});
 ```
 
 **Materials**: `SteamAudioMaterials` are Valve's physically based presets (from the Unity plugin). `Materials` / `MaterialInfo` are the demo's tuned set — similar absorption, but 3–10× more transmission so occluded sources stay audible.
