@@ -507,13 +507,16 @@ public:
         return interleaved_.data();
     }
 
-#ifndef STEAMAUDIO_CAPI
-    // Packed snapshot of listener + per-source parameters (see kParamHeader / kParamStride).
-    // The returned view aliases wasm memory: copy it (e.g. .slice()) before the next call.
-    val exportParams() {
+    // Packed snapshot of listener + per-source parameters (see kParamHeader / kParamStride):
+    // a simulating instance exports it, a rendering instance (another thread) imports it.
+    int paramsSize() const {
+        return static_cast<int>(kParamHeader + kParamStride * sources_.size());
+    }
+
+    // Writes paramsSize() floats to `p`.
+    void exportParamsTo(float* p) {
         ensureAlive();
-        packed_.assign(kParamHeader + kParamStride * sources_.size(), 0.0f);
-        float* p = packed_.data();
+        std::fill(p, p + paramsSize(), 0.0f);
         p[0] = static_cast<float>(sources_.size());
         const IPLVector3 l[3] = {listener_.origin, listener_.ahead, listener_.up};
         for (int k = 0; k < 3; ++k) {
@@ -536,21 +539,18 @@ public:
                 q[12 + i] = src.params.reverbTimes[i];
             }
         }
-        return val(typed_memory_view(packed_.size(), packed_.data()));
     }
 
-    // Apply a snapshot produced by exportParams() on another instance. Sources are matched
+    // Applies `count` floats produced by exportParamsTo() on another instance. Sources are matched
     // by id; extra entries are ignored. Activity flags are not imported (the renderer owns
     // its own mute state).
-    void importParams(val packed) {
+    void importParamsFrom(const float* p, size_t count) {
         ensureAlive();
-        packed_ = convertJSArrayToNumberVector<float>(packed);
-        if (packed_.size() < static_cast<size_t>(kParamHeader)) {
+        if (count < static_cast<size_t>(kParamHeader)) {
             throw std::runtime_error("importParams: packet too short");
         }
-        const float* p = packed_.data();
         const size_t n = std::min(static_cast<size_t>(std::max(p[0], 0.0f)), sources_.size());
-        if (packed_.size() < kParamHeader + kParamStride * n) {
+        if (count < kParamHeader + kParamStride * n) {
             throw std::runtime_error("importParams: packet too short for its source count");
         }
         listener_ = makeCoords({p[1], p[2], p[3]}, {p[4], p[5], p[6]}, {p[7], p[8], p[9]});
@@ -566,6 +566,19 @@ public:
                 src.params.reverbTimes[i] = q[12 + i];
             }
         }
+    }
+
+#ifndef STEAMAUDIO_CAPI
+    // The returned view aliases wasm memory: copy it (e.g. .slice()) before the next call.
+    val exportParams() {
+        packed_.assign(paramsSize(), 0.0f);
+        exportParamsTo(packed_.data());
+        return val(typed_memory_view(packed_.size(), packed_.data()));
+    }
+
+    void importParams(val packed) {
+        packed_ = convertJSArrayToNumberVector<float>(packed);
+        importParamsFrom(packed_.data(), packed_.size());
     }
 
     // Mono input frame for process(). Write frameSize samples into it, then call process().

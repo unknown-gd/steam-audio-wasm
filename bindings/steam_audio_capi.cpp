@@ -123,6 +123,25 @@ EMSCRIPTEN_KEEPALIVE int sa_simulate(SteamAudioWorld* world, int runReflections)
     })
 }
 
+// Simulation on one instance, rendering on another (e.g. reflections on a Web Worker):
+// the simulating instance exports sa_params_size() floats (listener + per-source direct and
+// reverb parameters) after sa_simulate, the rendering instance imports them before sa_process.
+EMSCRIPTEN_KEEPALIVE int sa_params_size(SteamAudioWorld* world) { return world->paramsSize(); }
+
+EMSCRIPTEN_KEEPALIVE int sa_export_params(SteamAudioWorld* world, float* out) {
+    SA_GUARD(-1, {
+        world->exportParamsTo(out);
+        return world->paramsSize();
+    })
+}
+
+EMSCRIPTEN_KEEPALIVE int sa_import_params(SteamAudioWorld* world, const float* values, int count) {
+    SA_GUARD(-1, {
+        world->importParamsFrom(values, static_cast<size_t>(count));
+        return 0;
+    })
+}
+
 EMSCRIPTEN_KEEPALIVE float sa_get_occlusion(SteamAudioWorld* world, int id) {
     SA_GUARD(NAN, { return world->getOcclusion(id); })
 }

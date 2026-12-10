@@ -38,7 +38,7 @@ jobs:
   build:
     name: Build WASM (Nix)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
@@ -117,6 +117,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # gm_wasm (WAMR): the same C ABI with SIMD128.
+      - name: Build native module
+        run: nix develop --command bash -lc './scripts/build-gmod.sh native'
+
+      - name: Smoke test native module
+        run: nix develop --command node test/smoke-gmod.mjs dist/native/steam_audio_native.wasm
+
+      - name: Upload dist/native/
+        uses: actions/upload-artifact@v7
+        with:
+          name: steam-audio-wasm-native
+          path: dist/native/steam_audio_native.wasm
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish release
     needs: [check, build]
@@ -146,6 +161,7 @@ jobs:
           tar -czf "release/steam-audio-wasm-${SHA}.tar.gz" -C artifacts/steam-audio-wasm-dist .
           tar -czf "release/steam-audio-wasm-gmod-${SHA}.tar.gz" -C artifacts/steam-audio-wasm-gmod .
           cp artifacts/steam-audio-wasm-gmod/steam_audio_gmod.wasm release/
+          cp artifacts/steam-audio-wasm-native/steam_audio_native.wasm release/
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -lh release
 

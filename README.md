@@ -41,7 +41,16 @@ Both are built with native Wasm exceptions (`-fwasm-exceptions`, override with `
 
 ## Garry's Mod build
 
-`./scripts/build-gmod.sh` (after or instead of `build-sdk.sh`, it fetches the dependency sources itself) produces `dist/gmod/steam_audio_gmod.wasm`. `node test/smoke-gmod.mjs` tests it. Releases ship it as a separate artifact (`steam_audio_gmod.wasm` / `steam-audio-wasm-gmod-<sha>.tar.gz`).
+`./scripts/build-gmod.sh` (after or instead of `build-sdk.sh`, it fetches the dependency sources itself) builds standalone modules with a C ABI, in two variants:
+
+| Command                          | Output                                 | Runs on                                                    |
+| -------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
+| `./scripts/build-gmod.sh`        | `dist/gmod/steam_audio_gmod.wasm`      | GMod's Chromium 86, and gm_wasm on every platform           |
+| `./scripts/build-gmod.sh native` | `dist/native/steam_audio_native.wasm`  | [gm_wasm](https://github.com/unknown-gd/gm_wasm) with SIMD128 (not on Windows), not Chromium 86 |
+
+`node test/smoke-gmod.mjs [file]` tests them. Releases ship both `.wasm` files (the Chromium one also as `steam-audio-wasm-gmod-<sha>.tar.gz`). Both have the same exports and imports. The native variant keeps Steam Audio's SIMD code, but gm_wasm's interpreter doesn't gain from it today: reflections take the same time and rendering is about 50% slower than with the Chromium file.
+
+### Chromium variant
 
 Garry's Mod runs WebAssembly in its embedded **Chromium 86**, which has no SIMD128 (Chrome 91), no native Wasm exceptions (Chrome 95) and no reference types (Chrome 96). The GMod build therefore:
 
