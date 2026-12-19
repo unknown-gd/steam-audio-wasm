@@ -115,7 +115,7 @@ const stereo = world.process(id, monoFloat32); // interleaved L/R
 
 Coordinates: **+x right, +y up, −z forward** (Steam Audio / OpenGL-style).
 
-**Config** (passed to `loadSteamAudioWorld`, fixed for the world's lifetime): `sampleRate`, `frameSize`, `maxSources` (default 8; `addSource` throws beyond it — Steam Audio would otherwise silently drop reflections), `enableSimulation`, `enableReflections`, `reflectionDuration` (default 2 s; must cover the longest RT60 you expect), `numRays`, `numBounces`, `numDiffuseSamples`, `numOcclusionSamples`, `numTransmissionRays`.
+**Config** (passed to `loadSteamAudioWorld`, fixed for the world's lifetime): `sampleRate`, `frameSize`, `maxSources` (default 8; `addSource` throws beyond it — Steam Audio would otherwise silently drop reflections), `enableSimulation`, `enableReflections`, `reflectionDuration` (default 2 s; must cover the longest RT60 you expect), `numRays`, `numBounces`, `numDiffuseSamples`, `numOcclusionSamples`, `numTransmissionRays`, `reverbMode` (`ReverbMode.source` = one reverb per source, default; `ReverbMode.listener` = one reverb simulated at the listener that every source sends into, rendered by `processReverbPlanar()` once per frame, cost independent of the source count; `ReverbMode.off`). `removeSource(id)` frees a slot for reuse; stale ids fail.
 
 **Tuning** (`opts.tuning` or `world.setTuning(partial)`, any time). Defaults are physically neutral; floors and boosts are opt-in:
 
@@ -129,7 +129,7 @@ Coordinates: **+x right, +y up, −z forward** (Steam Audio / OpenGL-style).
 | `reflectionsFollowDistance`, `reflectionsDistanceFloor`      | false, 0         | scale wet input by direct distance attenuation (non-physical: the simulation already includes propagation)                                                                             |
 | `occludedWetBoost`                                           | 0                | wet × (1 + (1 − occlusion) × boost)                                                                                                                                                    |
 | `reverbTimeFloor`                                            | 0                | lower bound on RT60 (s)                                                                                                                                                                |
-| `reverbDecorrelationMs`                                      | 8                | right-ear delay of the (mono) parametric reverb; 0 = mono                                                                                                                              |
+| `reverbWidth`                                                | 1                | stereo width of the (mono) parametric reverb: each ear gets its own allpass cascade (flat spectrum, centered image); 0 = mono                                                          |
 | `directSmoothing`, `occlusionSmoothing`, `reverbSmoothing`   | 0.05, 0.12, 0.08 | one-pole time constants (s), frame-size independent                                                                                                                                    |
 | `reflectionsFollowOcclusion`, `reflectionsOcclusionFloor`    | false, 0         | scale wet input like the direct path: occlusion + (1 − occlusion) × transmission (no reverb from a fully walled-off source)                                                            |
 | `reverbTimeMax`                                              | 0                | upper bound on RT60 (s), 0 = none                                                                                                                                                      |
@@ -180,11 +180,12 @@ AudioWorklet requires a secure context (`https://` or `localhost`). `globalThis.
 
 - Experimental upstream support: SIMD128 + Neon flags, static library only, no pthreads.
 - Embree / Radeon Rays / TrueAudio Next are disabled on wasm; Steam Audio's built-in ray tracer is used. It is double-sided, so triangle winding (`inward`) doesn't affect results.
-- Reflections use **parametric** reverb (RT60 per band, order-0 energy field). It's mono, so the bindings skip the ambisonic decode and add a short decorrelation delay. Convolution / hybrid reverb is available in the C API if you extend the bindings.
+- Reflections use **parametric** reverb (RT60 per band, order-0 energy field). It's mono, so the bindings skip the ambisonic decode and decorrelate it with two allpass cascades (`reverbWidth`). Convolution / hybrid reverb is available in the C API if you extend the bindings.
 - When linking `libphonon.a` yourself, also link `libpffft`, `libmysofa`, and `libz` from `core/deps/*/lib/wasm/release/`, and use the same exception flags.
 - Local fixes in `patches/` (applied idempotently by `scripts/apply-patches.sh`, which fails on conflicts instead of leaving `.rej` files):
   - `steam-audio-flatbuffers-linux-warnings.patch` — FlatBuffers host build on Linux GCC
   - `flatbuffers-1.12-deleted-assign.patch` — FlatBuffers 1.12 + modern Clang
   - `steam-audio-wasm-sync-threadpool.patch` — run reflection jobs synchronously (no pthreads)
+  - `steam-audio-reverb-reset.patch` — `ReverbEffect::reset()` also clears its feedback filters, so a reset parametric reverb does not replay ~30 ms of the old tail
 - Steam Audio's effect `reset()` functions leave ~2 frames of internal buffering (≈ −80 dB) — not an issue in practice.
 - Source tree: `vendor/steam-audio` at tag `v4.8.1` (Apache-2.0), gitignored.

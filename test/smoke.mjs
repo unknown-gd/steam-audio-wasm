@@ -10,6 +10,7 @@ import {
   paramsOcclusion,
   PARAM_HEADER,
   PARAM_STRIDE,
+  ReverbMode,
 } from '../js/steam-audio.js';
 
 const FRAME = 256;
@@ -79,7 +80,8 @@ const beforeReset = rms(world.process(clear, new Float32Array(FRAME)));
 world.resetSource(clear);
 const afterReset = rms(world.process(clear, new Float32Array(FRAME)));
 assert.ok(afterReset < 1e-3 && afterReset < beforeReset, `tail after reset: ${afterReset}`);
-for (let f = 0; f < 3; f++) world.process(clear, new Float32Array(FRAME));
+// + the allpass decorrelator smearing that leak for a few ms
+for (let f = 0; f < 6; f++) world.process(clear, new Float32Array(FRAME));
 const settled = rms(world.process(clear, new Float32Array(FRAME)));
 assert.ok(settled < 1e-6, `not silent after reset: ${settled}`);
 
@@ -110,6 +112,44 @@ assert.ok(allFinite(rendered));
 // Tuning round-trip
 renderer.setTuning({ distanceFloor: 0.25 });
 assert.ok(Math.abs(renderer.getTuning().distanceFloor - 0.25) < 1e-6);
+
+// Errors surface as JS exceptions, removal invalidates ids, slots are reused
+assert.throws(() => world.process(1234), /invalid source id 1234/);
+assert.throws(() => renderer.addSource(0, 0, 0), /maxSources/); // renderer: 2 of 2
+renderer.removeSource(hidden);
+assert.throws(() => renderer.process(hidden, new Float32Array(FRAME)), /invalid source id/);
+const reused = renderer.addSource(0, 0, 0);
+assert.equal(reused & 0xffff, hidden & 0xffff);
+assert.notEqual(reused, hidden);
+
+// Listener-centric reverb: sources send, processReverbPlanar() renders the shared tail
+const room = await loadSteamAudioWorld({ sampleRate: SR, frameSize: FRAME, maxSources: 2,
+  numRays: 256, numBounces: 4, reverbMode: ReverbMode.listener });
+assert.equal(room.reverbMode, ReverbMode.listener);
+room.addBox([-6, 0, -4.5], [6, 3.2, 4.5], Materials.plaster, true);
+room.commitScene();
+const talker = room.addSource(-3, 1.4, 2);
+room.setSourcePose(talker, [-3, 1.4, 2], [1, 0, 0]);
+room.setListener([0, 1.6, 0], [0, 0, -1]);
+room.simulate(true);
+let wet = 0;
+for (let f = 0; f < 30; f++) {
+  room.process(talker, f < 8 ? noise(FRAME, f + 50) : new Float32Array(FRAME));
+  const [rl, rr] = room.processReverbPlanar();
+  if (f >= 8) wet += rms(rl) + rms(rr);
+}
+assert.ok(wet > 0.01, `shared reverb tail: ${wet}`);
+// render(): sources read their own inputs, one call per frame
+room.sourceInput(talker).set(noise(FRAME, 77));
+const [ml, mr] = room.render();
+assert.ok(rms(ml) > 0 && allFinite(mr), 'render mix');
+room.setSourceGain(talker, 0.5);
+room.simulate(true, 1);
+const rec = new Float32Array(12);
+rec.set([talker, -2, 1.4, 2, 1, 0, 0, 0, 1, 0, 1, 1]);
+assert.equal(room.updateSources(rec), 1);
+room.setReverbMode(ReverbMode.off);
+room.destroy();
 
 world.destroy();
 world.destroy(); // idempotent

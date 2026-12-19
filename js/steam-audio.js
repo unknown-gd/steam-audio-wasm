@@ -196,13 +196,28 @@ export function formatMaterialBands(bands) {
   return `abs ${aL.toFixed(2)}/${aM.toFixed(2)}/${aH.toFixed(2)}  sc ${sc.toFixed(2)}  tx ${tL.toFixed(2)}/${tM.toFixed(2)}/${tH.toFixed(2)}`;
 }
 
-/** Packed-parameter layout of exportParams()/importParams() (mirrors the C++ constants). */
-export const PARAM_HEADER = 10;
-export const PARAM_STRIDE = 15;
+/**
+ * Packed-parameter layout of exportParams()/importParams() (mirrors the C++ constants):
+ * header = abi, numRecords, listener origin[3], ahead[3], up[3], listener reverbTimes[3];
+ * record = id, active, pos[3], distAtt, occlusion, air[3], transmission[3], reverbTimes[3].
+ */
+export const ABI_VERSION = 2;
+export const PARAM_HEADER = 14;
+export const PARAM_STRIDE = 16;
 
-/** Occlusion (0 = blocked, 1 = clear) of source `id` from an exportParams() packet. */
+/** updateSources() record: id, pos[3], ahead[3], up[3], gain, active. */
+export const UPDATE_STRIDE = 12;
+
+/** Reverb modes (WorldConfig.reverbMode / world.setReverbMode). */
+export const ReverbMode = Object.freeze({ off: 0, listener: 1, source: 2 });
+
+/** Occlusion (0 = blocked, 1 = clear) of source `id` from an exportParams() packet, NaN if absent. */
 export function paramsOcclusion(packet, id) {
-  return packet[PARAM_HEADER + PARAM_STRIDE * id + 5];
+  for (let r = 0, n = packet[1]; r < n; r++) {
+    const q = PARAM_HEADER + PARAM_STRIDE * r;
+    if (packet[q] === id) return packet[q + 6];
+  }
+  return NaN;
 }
 
 /** Convert a thrown C++ exception (WebAssembly.Exception) into a readable Error. */
@@ -225,7 +240,7 @@ function toError(Module, e) {
  * @param {any} Module  result of loadSteamAudioModule()/instantiateSteamAudio()
  * @param {object} [opts]  WorldConfig fields (sampleRate, frameSize, maxSources,
  *   enableSimulation, enableReflections, reflectionDuration, numRays, numBounces,
- *   numDiffuseSamples, numOcclusionSamples, numTransmissionRays) plus `tuning`
+ *   numDiffuseSamples, numOcclusionSamples, numTransmissionRays, reverbMode) plus `tuning`
  *   (partial Tuning, see setTuning()).
  */
 export function createSteamAudioWorld(Module, opts = {}) {
@@ -247,6 +262,8 @@ export function createSteamAudioWorld(Module, opts = {}) {
   let input = native.inputView();
   let outLeft = null;
   let outRight = null;
+  let mixLeft = null;
+  let mixRight = null;
 
   const refreshViews = () => {
     // Views detach (length 0) when wasm memory grows.
@@ -298,17 +315,39 @@ export function createSteamAudioWorld(Module, opts = {}) {
       guard(() => native.commitScene());
     },
 
-    /** @returns {number} source id */
+    /**
+     * @returns {number} source id. Ids of removed sources are reused with a new generation;
+     * worlds that see the same add / remove sequence hand out the same ids.
+     */
     addSource(x, y, z) {
       return guard(() => native.addSource(x, y, z));
     },
 
+    /** Release a source; its id becomes invalid. */
+    removeSource(id) {
+      guard(() => native.removeSource(id));
+    },
+
     setListener(pos, ahead, up = [0, 1, 0]) {
-      native.setListener(pos[0], pos[1], pos[2], ahead[0], ahead[1], ahead[2], up[0], up[1], up[2]);
+      guard(() => native.setListener(pos[0], pos[1], pos[2], ahead[0], ahead[1], ahead[2], up[0], up[1], up[2]));
     },
 
     setSourcePosition(id, x, y, z) {
       guard(() => native.setSourcePosition(id, x, y, z));
+    },
+
+    /** Position + orientation of a source (ahead / up need not be normalized). */
+    setSourcePose(id, pos, ahead, up = [0, 1, 0]) {
+      guard(() => native.setSourcePose(id, pos[0], pos[1], pos[2], ahead[0], ahead[1], ahead[2], up[0], up[1], up[2]));
+    },
+
+    /** ReverbMode.off / listener / source. Switching to `source` allocates per-source effects. */
+    setReverbMode(mode) {
+      guard(() => native.setReverbMode(mode));
+    },
+
+    get reverbMode() {
+      return native.reverbMode();
     },
 
     /** Inactive sources are skipped by simulate(). */
@@ -321,9 +360,48 @@ export function createSteamAudioWorld(Module, opts = {}) {
       guard(() => native.resetSource(id));
     },
 
-    /** @param {boolean} [runReflections=true] */
-    simulate(runReflections = true) {
-      guard(() => native.simulate(!!runReflections));
+    /**
+     * @param {boolean} [runReflections=true]
+     * @param {number} [reflectionBudget=0] per-source reverb: reflections for at most this many
+     *   active sources per call (round-robin), 0 = all
+     */
+    simulate(runReflections = true, reflectionBudget = 0) {
+      guard(() => native.simulate(!!runReflections, reflectionBudget | 0));
+    },
+
+    /** Gain of the source in render(), ramped over the next frame. */
+    setSourceGain(id, gain) {
+      guard(() => native.setSourceGain(id, gain));
+    },
+
+    /**
+     * Packed per-tick update: UPDATE_STRIDE floats per source (id, pos[3], ahead[3], up[3],
+     * gain, active). Unknown ids are skipped. @returns {number} applied records
+     */
+    updateSources(records) {
+      return guard(() => native.updateSources(records));
+    },
+
+    /**
+     * Mono input of one source for render() (wasm memory view, frameSize floats). Fetch it
+     * again after memory growth (length 0).
+     */
+    sourceInput(id) {
+      return guard(() => native.sourceInputView(id));
+    },
+
+    /**
+     * Render every active source from its sourceInput() plus the shared reverb (listener
+     * mode) into one stereo mix. Returns [left, right] views, valid until the next call.
+     * Inputs are cleared afterwards. Do not mix with process() in the same frame.
+     */
+    render() {
+      guard(() => native.render());
+      if (!mixLeft || mixLeft.length === 0) {
+        mixLeft = native.renderOutputView(0);
+        mixRight = native.renderOutputView(1);
+      }
+      return [mixLeft, mixRight];
     },
 
     /** Occlusion factor 0=fully occluded, 1=clear (Steam Audio convention). */
@@ -336,9 +414,9 @@ export function createSteamAudioWorld(Module, opts = {}) {
       return guard(() => native.exportParams().slice());
     },
 
-    /** Apply a packet from another world's exportParams(). */
+    /** Apply a packet from another world's exportParams(). @returns {number} matched records */
     importParams(packet) {
-      guard(() => native.importParams(packet));
+      return guard(() => native.importParams(packet));
     },
 
     /**
@@ -383,6 +461,17 @@ export function createSteamAudioWorld(Module, opts = {}) {
       }
       out.set(view);
       return out;
+    },
+
+    /**
+     * Listener reverb mode: render the wet sends of this frame's process() calls (shared
+     * reverb) and return [left, right] views like processPlanar(). Call once per frame
+     * after the sources. Silence in the other modes.
+     */
+    processReverbPlanar() {
+      guard(() => native.processReverb());
+      refreshViews();
+      return [outLeft, outRight];
     },
 
     /** Idempotent. */

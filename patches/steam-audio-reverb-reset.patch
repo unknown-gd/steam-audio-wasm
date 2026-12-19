@@ -1,0 +1,29 @@
+--- a/core/src/core/reverb_effect.cpp	2026-12-19 20:29:46.309009682 +0400
++++ b/core/src/core/reverb_effect.cpp	2026-12-19 20:29:46.310835413 +0400
+@@ -68,6 +68,26 @@
+         mAllpass[i].reset();
+     }
+ 
++    // The feedback filters and the mixing buffers carry signal too: without clearing them,
++    // the next frames re-inject the old tail into the cleared delay lines (~one delay later).
++    for (auto i = 0; i < kNumDelays; ++i)
++    {
++        for (auto j = 0; j < Bands::kNumBands; ++j)
++        {
++            mAbsorptive[i][j][0].reset();
++            mAbsorptive[i][j][1].reset();
++        }
++    }
++
++    for (auto i = 0; i < Bands::kNumBands; ++i)
++    {
++        mToneCorrection[i][0].reset();
++        mToneCorrection[i][1].reset();
++    }
++
++    mXOld.zero();
++    mXNew.zero();
++
+     mCurrent = 0;
+     mIsFirstFrame = true;
+ 
