@@ -23,6 +23,25 @@
       });
       steamAudioTag = "v4.8.1";
     in {
+      packages = forAllSystems ({ pkgs, ... }: {
+        demo = pkgs.writeShellApplication {
+          name = "demo";
+          runtimeInputs = [ pkgs.python3 ];
+          text = ''
+            if [[ ! -f demo/index.html || ! -f scripts/build-all.sh ]]; then
+              echo "Run nix run .#demo from the repository root." >&2
+              exit 1
+            fi
+            if [[ ! -s dist/steam_audio.js || ! -s dist/steam_audio.wasm ]]; then
+              nix develop . --command ./scripts/build-all.sh
+            fi
+            port="''${PORT:-4173}"
+            echo "Open http://127.0.0.1:$port/demo/"
+            exec python3 scripts/demo.py
+          '';
+        };
+      });
+
       devShells = forAllSystems ({ pkgs, pkgsCmake3 }: {
         default = pkgs.mkShell {
           packages = with pkgs; [

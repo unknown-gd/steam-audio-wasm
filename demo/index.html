@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
   <title>Steam Audio WASM — multi-room demo</title>
   <style>
     :root {
@@ -47,6 +48,7 @@
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       white-space: pre-line;
+      overflow-wrap: anywhere;
     }
     #start {
       position: fixed;
@@ -82,18 +84,51 @@
       max-height: min(50vh, 22rem);
       overflow: auto;
     }
+    #paths {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      stroke-width: 2;
+      filter: drop-shadow(0 1px 2px #071422);
+    }
+    #map {
+      position: fixed;
+      right: 1rem;
+      top: 1rem;
+      width: min(25vw, 220px);
+      background: rgba(8, 14, 23, .86);
+      border: 1px solid #60707c;
+      pointer-events: none;
+    }
+    #hud { width: min(24rem, 66vw); border-left: 3px solid #55ffcc; }
+    #status { color: #77e7cb; }
+    #stats, #hud p { color: #c4cfda; }
+    #start { background: linear-gradient(transparent 35%, rgba(5,9,16,.85)); }
+    #start span { margin-top: 40vh; background: #77e7cb; border-radius: 3px; }
   </style>
 </head>
 <body>
   <canvas id="view"></canvas>
+  <svg id="paths" aria-label="Direct sound and estimated reflections">
+    <defs>
+      <marker id="bounce" markerWidth="7" markerHeight="7" refX="3.5" refY="3.5">
+        <circle cx="3.5" cy="3.5" r="2.5" fill="#ffc36a" stroke="#291d0b" stroke-width="0.7"/>
+      </marker>
+    </defs>
+  </svg>
+  <canvas id="map" width="384" height="384" aria-label="Floor plan with speakers and listening direction"></canvas>
   <div id="crosshair" aria-hidden="true"></div>
   <div id="hud">
     <h1>Steam Audio rooms</h1>
-    <p>Click to look · WASD · each room is isolated (only its source) · hide behind baffles for occlusion · doors to move between rooms.</p>
+    <p>WASD move · Shift run · Space jump · Mouse look<br>
+    Esc release · P sound lines · Dashed if obstructed<br>
+    <span style="color:#ffc36a">R estimated reflections</span> · Blue bands mark ramps.</p>
     <div id="status">Loading…</div>
     <div id="stats"></div>
   </div>
-  <button id="start" type="button" hidden><span>Click to enter</span></button>
+  <button id="start" type="button" hidden><span>Enter with headphones</span></button>
   <script type="importmap">
   {
     "imports": {

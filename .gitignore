@@ -9,3 +9,4 @@ node_modules/
 result
 *.raw
 
+/demo/local/

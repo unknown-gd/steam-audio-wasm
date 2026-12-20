@@ -165,16 +165,33 @@ const renderer = createSteamAudioWorld(Module, {
 
 ## Demo
 
-Five connected rooms (carpeted hall and vault, three reflective marble/glass chambers) with baffles and four looping sources, one per side room. Walk around to hear distance loss, occlusion behind baffles, and reverb differences between rooms. Sources are isolated per room (doorways have clear line of sight, so the demo mutes other rooms, with short fades).
+Explore 21 rooms across three elevations (0, 3 and 6 m) on a 120 × 120 m floor plan. Blue bands mark ramps and white chevrons point uphill. Walking and jumping follow smooth slopes. Steam Audio approximates each ramp with 16 steps. The white arrow shows your position and facing direction. Colored dots mark speakers. Listen to the Grand hall speaker move between the columns. Walk straight ahead to hear South court through the doorway, then climb the ramps to Terminal. Compare the sound behind a baffle with the direct sound in the center aisle.
 
-Architecture: main thread renders (three.js) and posts the listener pose; `demo/sim-worker.js` owns the scene and runs direct simulation (~60 Hz) and reflections (every 120 ms) for active sources only; `demo/worklet.js` renders audio at the 128-frame render quantum from parameters it receives directly from the worker. Audio runs at the device's sample rate.
+From the repository root, run the following command and open [the demo](http://127.0.0.1:4173/demo/).
 
 ```bash
-npx --yes serve -p 4173 .
-# open http://localhost:4173/demo/  (click to start + capture pointer, WASD to move)
+nix run .#demo
 ```
 
-AudioWorklet requires a secure context (`https://` or `localhost`). `globalThis.steamAudioDemo` exposes the audio graph for debugging.
+The launcher builds missing browser artifacts, then serves the working tree on loopback. Press Ctrl+C to stop. Set `PORT=8080` on both the launcher and browser test to use another port. Without Nix, build first and run `python3 scripts/demo.py`.
+
+Click to start audio and capture the mouse. Use WASD to walk, left Shift to run, Space to jump and Esc to release the mouse. Press P to toggle sound lines. They show the direct bearing to each active speaker, dashed when Steam Audio reports less than 95% visibility. The map also shows speakers behind you. Press R to toggle the amber reflection overlay. It estimates up to three single bounces from the current room’s speaker by mirroring the source across flat surfaces and checking both legs for obstructions. Dots mark the bounce points. The overlay skips ramp faces and ranks paths by distance, mid-band absorption and scattering. The delay shown is the extra travel time compared with the direct path, assuming 343 m/s. These paths are illustrative and do not drive the audio. The three RT60 values come from Steam Audio’s listener simulation and show estimated decay times in seconds before mixer limits. AudioWorklet requires HTTPS or localhost. Three.js loads from jsDelivr.
+
+The launcher scans `~/Music` recursively at startup. Choose another directory with `MUSIC_DIR="/path/to/music" nix run .#demo`. Restart the server to rescan. It skips hidden entries and nested symlinks and recognizes MP3, FLAC, Ogg, Opus, WAV and M4A. The loopback server serves tracks directly from disk using temporary URLs. No music is copied into the repository.
+
+Reload the page to shuffle the 21 room assignments. Each file is used once before a smaller pool repeats. The HUD lists the room and filename for each audible speaker. Full tracks stream on demand, loop and pause when out of earshot. The browser downmixes each speaker to mono before Steam Audio spatializes it. Only the piano, organ and metronome test samples ship with the demo. They play when the folder is empty, the pool is unavailable or a track cannot be decoded.
+
+The simulation worker traces direct sound for the current room and nearby doorways. Within 8 m of a doorway, the two rooms crossfade based on distance to its center. This approximates doorway bleed without solving diffraction. One listener reflection pass runs every 120 ms and on changes to the active set. The AudioWorklet uses ABI 2 gain ramps and one `render()` per 128-frame block at the device rate. Shared reverb continues after a source fades out. Inspect `globalThis.steamAudioDemo` for the live audio graph.
+
+With the server running, use a second terminal for the demo checks.
+
+```bash
+node test/demo-mix.mjs
+npm install --no-save --no-package-lock playwright-core
+# Detects Chrome or Chromium on PATH. Set CHROME to override the executable path.
+node test/demo.mjs
+BUNDLED_ONLY=1 node test/demo.mjs
+```
 
 ## Notes
 

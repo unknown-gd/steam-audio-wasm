@@ -2,7 +2,8 @@
 // main thread. Publishes packed parameters to the AudioWorklet (MessagePort) and, at a
 // lower rate, to the main thread for the HUD.
 import createSteamAudioModule from '../dist/steam_audio.js';
-import { createSteamAudioWorld, instantiateSteamAudio } from '../js/steam-audio.js';
+import { createDemoWorld } from './audio.js';
+import { instantiateSteamAudio } from '../js/steam-audio.js';
 
 const DIRECT_INTERVAL_MS = 16;
 const REFLECT_INTERVAL_MS = 120;
@@ -20,6 +21,7 @@ function step() {
   if (world && pose) {
     try {
       world.setListener(pose.pos, pose.ahead, pose.up);
+      world.setSourcePosition(pose.movingId, ...pose.movingPos);
       if (activeChanged) {
         active.forEach((on, i) => world.setSourceActive(i, on));
       }
@@ -47,7 +49,7 @@ function step() {
 async function init(msg) {
   audioPort = msg.port;
   const Module = await instantiateSteamAudio(createSteamAudioModule, { wasmModule: msg.wasmModule });
-  world = createSteamAudioWorld(Module, {
+  world = createDemoWorld(Module, {
     sampleRate: msg.sampleRate,
     frameSize: msg.frameSize,
     maxSources: msg.sources.length,
